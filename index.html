@@ -293,55 +293,110 @@
 
 
     <button id="soundToggle" type="button" aria-label="Désactiver le son" aria-pressed="false">🔊</button>
-    <script>
-        (function () {
-            var button = document.getElementById('soundToggle');
-            var enabled = true;
-            try {
-                enabled = localStorage.getItem('blchinois-sound') !== 'off';
-            } catch (e) {}
+   
+<script>
+    (function () {
+        var button = document.getElementById('soundToggle');
+        var enabled = true;
+        var soundVolumes = {};
+        var patchedEngine = null;
 
-            function refreshButton() {
-                button.textContent = enabled ? '🔊' : '🔇';
-                button.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+        try {
+            enabled = localStorage.getItem('blchinois-sound') !== 'off';
+        } catch (e) {}
+
+        function refreshButton() {
+            button.textContent = enabled ? '🔊' : '🔇';
+            button.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+            button.setAttribute(
+                'aria-label',
+                enabled ? 'Désactiver le son' : 'Activer le son'
+            );
+        }
+
+        function applySound() {
+            if (patchedEngine) {
+                Object.keys(soundVolumes).forEach(function (id) {
+                    try {
+                        patchedEngine.setVolume(
+                            Number(id),
+                            enabled ? soundVolumes[id] : 0
+                        );
+                    } catch (e) {}
+                });
             }
-
-            function applySound() {
-                if (window.cc && cc.audioEngine) {
-                    if (enabled) {
-                        cc.audioEngine.resumeAll();
-                    } else {
-                        cc.audioEngine.pauseAll();
-                    }
-                }
-                refreshButton();
-            }
-
-            button.addEventListener('click', function (event) {
-                event.preventDefault();
-                event.stopPropagation();
-                enabled = !enabled;
-                try {
-                    localStorage.setItem('blchinois-sound', enabled ? 'on' : 'off');
-                } catch (e) {}
-                applySound();
-            });
 
             refreshButton();
-            // Apply the saved preference once the Cocos audio engine is available.
-            var attempts = 0;
-            var waitForAudio = setInterval(function () {
-                attempts++;
-                if (window.cc && cc.audioEngine) {
-                    clearInterval(waitForAudio);
-                    applySound();
-                } else if (attempts > 100) {
-                    clearInterval(waitForAudio);
-                }
-            }, 100);
-        })();
-    </script>
+        }
 
+        function installSoundControl() {
+            if (!window.cc || !cc.audioEngine) {
+                return false;
+            }
+
+            var engine = cc.audioEngine;
+
+            if (patchedEngine === engine) {
+                return true;
+            }
+
+            var originalPlay = engine.play;
+
+            engine.play = function () {
+                var id = originalPlay.apply(this, arguments);
+
+                if (id !== undefined && id !== null && id !== -1) {
+                    var volume = (
+                        typeof arguments[2] === 'number'
+                    ) ? arguments[2] : 1;
+
+                    soundVolumes[id] = volume;
+
+                    if (!enabled) {
+                        try {
+                            engine.setVolume(id, 0);
+                        } catch (e) {}
+                    }
+                }
+
+                return id;
+            };
+
+            patchedEngine = engine;
+            applySound();
+            return true;
+        }
+
+        button.addEventListener('click', function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+
+            enabled = !enabled;
+
+            try {
+                localStorage.setItem(
+                    'blchinois-sound',
+                    enabled ? 'on' : 'off'
+                );
+            } catch (e) {}
+
+            applySound();
+        });
+
+        refreshButton();
+
+        var attempts = 0;
+        var waitForAudio = setInterval(function () {
+            attempts++;
+
+            if (installSoundControl()) {
+                clearInterval(waitForAudio);
+            } else if (attempts > 200) {
+                clearInterval(waitForAudio);
+            }
+        }, 100);
+    })();
+</script>
 </body>
 
 </html>
